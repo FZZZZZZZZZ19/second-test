@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 typedef struct { const char *name; size_t offset; float min, max, ui_scale; } Field;
-enum { HEADING_GAIN_FIELD = 38, TURN_PREVIEW_FIELD, YAW_KP_FIELD, YAW_KI_FIELD, VISION_CAMERA_CAL = 3,
+enum { HEADING_GAIN_FIELD = 38, TURN_PREVIEW_FIELD, YAW_KP_FIELD, YAW_KI_FIELD, CORNER_REARM_FIELD, VISION_CAMERA_CAL = 3,
        VISION_HEADING_GAIN = 4, VISION_TURN_PREVIEW = 5, VISION_BACK = 6 };
 static const char *const control_items[] = {"run 30","image","vofa","VOFA target m/s",
     "stop","run 5","track tune","speed LPF","gyro loop","gyro view","gyro sign","back"};
@@ -41,10 +41,11 @@ static const Field fields[] = {
     [HEADING_GAIN_FIELD] = F("heading gain", heading_gain_per_s, 0, APP_HEADING_GAIN_MAX),
     [TURN_PREVIEW_FIELD] = F("turn preview px", turn_preview_px, APP_TURN_PREVIEW_MIN_PX, APP_TURN_PREVIEW_MAX_PX),
     [YAW_KP_FIELD] = F("yaw Kp", yaw_kp, 0, APP_YAW_GAIN_MAX),
-    [YAW_KI_FIELD] = F("yaw Ki", yaw_ki, 0, APP_YAW_GAIN_MAX)
+    [YAW_KI_FIELD] = F("yaw Ki", yaw_ki, 0, APP_YAW_GAIN_MAX),
+    [CORNER_REARM_FIELD] = F("corner rearm m", corner_rearm_m, APP_CORNER_REARM_MIN_CM / 100.0f, APP_CORNER_REARM_MAX_CM / 100.0f)
 #undef H
 };
-static const unsigned control_fields[] = {3,4,5,6,7,8,9,10,11,12,33,34,35,37,36,13,14,YAW_KP_FIELD,YAW_KI_FIELD};
+static const unsigned control_fields[] = {3,4,5,6,7,8,9,10,11,12,33,34,35,37,36,13,14,YAW_KP_FIELD,YAW_KI_FIELD,CORNER_REARM_FIELD};
 static const char *const digits[] = {"1","2","3","DEL","4","5","6","CLR","7","8","9","-",".","0","SAVE","BACK"};
 void menu_init(MenuModel *m) { memset(m, 0, sizeof(*m)); m->candidate = m->stable = 7; }
 unsigned menu_count(const MenuModel *m) {
@@ -218,6 +219,7 @@ bool menu_apply_value(const MenuModel *m, AppParam *p) {
     if (f->offset==offsetof(AppParam,effective_track_m) && value>0 && value<.03f) return false;
     if ((f->offset==offsetof(AppParam,counts_left) || f->offset==offsetof(AppParam,counts_right) ||
          m->field==TURN_PREVIEW_FIELD) && floorf(value)!=value) return false;
+    if (m->field==CORNER_REARM_FIELD && fabsf(value*100-roundf(value*100))>1e-3f) return false; /* whole centimetres */
     memcpy((char *)p + f->offset, &value, sizeof value);
     if (m->field == 3) p->kp_right = value;
     if (m->field == 4) p->ki_right = value;

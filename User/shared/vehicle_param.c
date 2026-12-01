@@ -9,13 +9,15 @@
 enum { PARAM_FLOAT_COUNT = 0 APP_FLOAT_FIELDS(PARAM_COUNT) };
 #undef PARAM_COUNT
 _Static_assert(32 + 4 * PARAM_FLOAT_COUNT <= 248, "parameter payload exceeds record");
-enum { HEADING_GAIN_SCHEMA = 14, TURN_PREVIEW_SCHEMA = 15, PARAM_SCHEMA = 16 };
+enum { HEADING_GAIN_SCHEMA = 14, TURN_PREVIEW_SCHEMA = 15, YAW_GAIN_SCHEMA = 16, CORNER_REARM_SCHEMA = 17, PARAM_SCHEMA = 17 };
 _Static_assert(APP_TURN_PREVIEW_MAX_PX <= UINT8_MAX, "turn preview fits in one byte");
+_Static_assert(APP_CORNER_REARM_MAX_CM <= UINT8_MAX, "corner rearm fits in one byte");
 _Static_assert(PARAM_FLOAT_COUNT + 1 <= UINT8_MAX, "float count fits in one byte");
 void param_defaults(AppParam *p) {
     memset(p, 0, sizeof(*p));
     vision_param_defaults(p);
     control_param_defaults(p);
+    p->corner_rearm_m = APP_CORNER_REARM_DEFAULT_CM / 100.0f;
 }
 bool param_yaw_gain_valid(float gain) {
     if (!isfinite(gain) || gain < 0 || gain > APP_YAW_GAIN_MAX)
@@ -38,6 +40,10 @@ static bool validate_param(const AppParam *p, bool allow_missing) {
         p->turn_preview_px > APP_TURN_PREVIEW_MAX_PX || floorf(p->turn_preview_px) != p->turn_preview_px)
         return false;
     if (!param_yaw_gain_valid(p->yaw_kp) || !param_yaw_gain_valid(p->yaw_ki))
+        return false;
+    if (!isfinite(p->corner_rearm_m) || p->corner_rearm_m < APP_CORNER_REARM_MIN_CM / 100.0f - 1e-6f ||
+        p->corner_rearm_m > APP_CORNER_REARM_MAX_CM / 100.0f + 1e-6f ||
+        fabsf(p->corner_rearm_m * 100 - roundf(p->corner_rearm_m * 100)) > .001f)
         return false;
     if ((!allow_missing || p->wheel_left_m != 0) && (p->wheel_left_m < .01f || p->wheel_left_m > .3f)) return false;
     if ((!allow_missing || p->wheel_right_m != 0) && (p->wheel_right_m < .01f || p->wheel_right_m > .3f)) return false;
@@ -135,7 +141,8 @@ bool param_encode(const AppParam *p, uint32_t seq, uint8_t out[APP_PARAM_RECORD_
         return false;
     /* Lower byte remains the float count. Gains occupy the next two bytes, in hundredths. */
     put32(out + 12, n | ((uint32_t)roundf(p->yaw_kp * 100) << 8) |
-                    ((uint32_t)roundf(p->yaw_ki * 100) << 16));
+                    ((uint32_t)roundf(p->yaw_ki * 100) << 16) |
+                    ((uint32_t)roundf(p->corner_rearm_m * 100) << 24));
     put32(out + 248, app_crc32(out, 248));
     put32(out + 252, 0x434F4D54u);
     return true;
@@ -171,11 +178,14 @@ bool param_decode(const uint8_t in[APP_PARAM_RECORD_BYTES], AppParam *p, uint32_
     uint32_t count = get32(in + 12);
     candidate.heading_gain_per_s = APP_HEADING_GAIN_DEFAULT;
     candidate.turn_preview_px = APP_TURN_PREVIEW_DEFAULT_PX;
-    if (schema == PARAM_SCHEMA) {
-        if (count >> 24)
+    candidate.corner_rearm_m = APP_CORNER_REARM_DEFAULT_CM / 100.0f;
+    if (schema >= YAW_GAIN_SCHEMA) {
+        if (schema < CORNER_REARM_SCHEMA && (count >> 24))
             return false;
         candidate.yaw_kp = (float)((count >> 8) & 0xffu) / 100;
         candidate.yaw_ki = (float)((count >> 16) & 0xffu) / 100;
+        if (schema >= CORNER_REARM_SCHEMA)
+            candidate.corner_rearm_m = (float)(count >> 24) / 100;
         count &= 0xffu;
     } else {
         candidate.yaw_kp = APP_YAW_KP_DEFAULT;

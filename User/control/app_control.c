@@ -308,11 +308,13 @@ void app_control_tick_isr(void) {
                 speed = last_track_speed;
                 omega = cached_omega;
                 steering = STEERING_SHARP_TURN;
-            } else if (!blind && gyro_enabled && gyro_ready && !stopping && speed > 0 &&
-                gyro_corner_step(&gyro_corner, good.corner_direction, good.frame_id, now,
+            } else if ((cached_path || !blind) && gyro_enabled && gyro_ready && !stopping && speed > 0 &&
+                gyro_corner_step(&gyro_corner,
+                                 cached_path ? (incoming.valid ? incoming.corner_direction : 0) : good.corner_direction,
+                                 cached_path ? incoming.frame_id : good.frame_id, now,
                                  status.gyro.angle_rad,
                                  .5f * (status.feedback.rolling_m[0] + status.feedback.rolling_m[1]),
-                                 &omega)) {
+                                 g_app_param.corner_rearm_m, &omega)) {
                 speed = fminf(speed, g_app_param.speed_corner);
                 steering = STEERING_SHARP_TURN;
             }

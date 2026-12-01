@@ -51,7 +51,64 @@ static void tick_corner(int8_t direction, float angle_rad) {
     motion.omega_raw=0;
     tick(0);
 }
+static void tick_reused(float angle_rad) {
+    app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),
+        .status=GYRO_READY,.angle_rad=angle_rad});
+    publish_tune_frame(); motion.reused_path=true;
+    tick(0);
+    assert(output.mode==RUN_TUNE_RUNNING); /* Reused frames never drop the run. */
+}
+static void check_corner_rearm(void) {
+    /* A same-side corner cue that arrives on reused (returned) frames must start a turn,
+     * but a lingering cue closer than the re-arm distance must not restart it. */
+    float original_tune_speed=g_app_param.tune_speed_mps;
+    float original_speed_limit=g_app_param.speed_limit_mps;
+    g_app_param.tune_speed_mps=.30f;
+    g_app_param.speed_limit_mps=.60f;
+    g_app_param.corner_rearm_m=.25f;
+    g_app_param.flags |= APP_FLAG_GYRO_LOOP;
+    const float base=.8f;
+    app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),.status=GYRO_READY,.angle_rad=base});
+    tick(REQ_TRACK_START);
+    publish_tune_frame(); tick(0);
+    assert(output.mode==RUN_TUNE_RUNNING);
+    for (unsigned i=0;i<250;i++) {
+        app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),
+            .status=GYRO_READY,.angle_rad=base});
+        publish_tune_frame(); motion.direction_rad=0; motion.corner_direction=0;
+        tick(0);
+    }
+    tick_corner(-1,base);
+    tick_reused(base-.60f);
+    tick_reused(base-1.20f);
+    tick_reused(base-1.50f);
+    /* Lingering reused cue 0.10 m after the finished turn: ignored. */
+    for (unsigned i=0;i<5;i++) {
+        feedback.rolling_m[0]+=.02f; feedback.rolling_m[1]+=.02f;
+        app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),.status=GYRO_READY,.angle_rad=base-1.50f});
+        publish_tune_frame(); motion.reused_path=true; motion.corner_direction=-1;
+        tick(0);
+        assert(output.mode==RUN_TUNE_RUNNING && fabsf(output.omega_target_radps)<1e-6f);
+    }
+    /* Past 0.25 m: the same-side cue on a reused frame starts a new turn. */
+    for (unsigned i=0;i<10;i++) {
+        feedback.rolling_m[0]+=.02f; feedback.rolling_m[1]+=.02f;
+        app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),.status=GYRO_READY,.angle_rad=base-1.50f});
+        publish_tune_frame(); motion.reused_path=true; motion.corner_direction=-1;
+        tick(0);
+    }
+    assert(output.mode==RUN_TUNE_RUNNING && output.omega_target_radps<0);
+    tick_reused(base-2.10f);
+    assert(output.omega_target_radps<0);
+    tick(REQ_HALT);
+    assert(output.mode==RUN_STATIC_DEBUG && duty[0]==0 && duty[1]==0);
+    g_app_param.flags &= ~APP_FLAG_GYRO_LOOP;
+    g_app_param.corner_rearm_m=APP_CORNER_REARM_DEFAULT_CM/100.0f;
+    g_app_param.tune_speed_mps=original_tune_speed;
+    g_app_param.speed_limit_mps=original_speed_limit;
+}
 static void check_gyro_corners(void) {
+    g_app_param.corner_rearm_m=.05f; /* Minimum allowed re-arm distance. */
     g_app_param.flags |= APP_FLAG_GYRO_LOOP;
     app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),.status=GYRO_READY,.angle_rad=.4f});
     tick(REQ_TRACK_START);
@@ -64,10 +121,10 @@ static void check_gyro_corners(void) {
     assert(output.omega_target_radps==0); /* 1.5 rad relative to this entry. */
     tick_corner(-1,-1.1f);
     assert(output.omega_target_radps==0); /* Same corner with no forward progress. */
-    feedback.rolling_m[0]+=.04f;
-    feedback.rolling_m[1]+=.04f;
+    feedback.rolling_m[0]+=.06f;
+    feedback.rolling_m[1]+=.06f;
     tick_corner(-1,-1.1f);
-    assert(output.omega_target_radps<0); /* Next same-side corner uses a new angle. */
+    assert(output.omega_target_radps<0); /* Next same-side corner re-arms after the 50 mm minimum. */
     tick_corner(0,-2.1f);
     assert(output.omega_target_radps<0);
     tick_corner(-1,-2.6f);
@@ -79,6 +136,7 @@ static void check_gyro_corners(void) {
     tick(REQ_HALT);
     assert(output.mode==RUN_STATIC_DEBUG && duty[0]==0 && duty[1]==0);
     g_app_param.flags &= ~APP_FLAG_GYRO_LOOP;
+    g_app_param.corner_rearm_m=APP_CORNER_REARM_DEFAULT_CM/100.0f;
 }
 static void check_cached_turn(void) {
     float original_tune_speed=g_app_param.tune_speed_mps;
@@ -327,6 +385,7 @@ int main(void) {
     check_continuous_start();
     check_tune();
     check_gyro_corners();
+    check_corner_rearm();
     check_cached_turn();
     check_gyro();
     puts("PASS: continuous start, bounded line search, vision recovery and halt");

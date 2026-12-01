@@ -9,7 +9,7 @@
 #include <string.h>
 static void put32(uint8_t *p, uint32_t x) { for(unsigned i=0;i<4;i++) p[i]=(uint8_t)(x>>(i*8)); }
 static void legacy_header(uint8_t *record, uint32_t schema, uint32_t count) {
-    assert(record[4]==16);
+    assert(record[4]==17);
     put32(record+28,record[25]);
     put32(record+24,record[24]);
     put32(record+4,schema);
@@ -302,7 +302,7 @@ int main(void) {
     assert(q.ground_h0==CAL_GROUND_H0 && q.ground_h7==CAL_GROUND_H7);
     uint8_t migrated[APP_PARAM_RECORD_BYTES];
     q.center_x_px=61; q.ground_h2=-.42f;
-    assert(param_encode(&q,9,migrated) && migrated[4]==16);
+    assert(param_encode(&q,9,migrated) && migrated[4]==17);
     AppParam again; uint32_t migrated_seq;
     assert(param_decode(migrated,&again,&migrated_seq));
     assert(again.center_x_px==61 && again.ground_h2==-.42f && migrated_seq==9);

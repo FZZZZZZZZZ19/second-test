@@ -29,6 +29,7 @@ typedef struct {
 #undef DECL_FIELD
     float heading_gain_per_s; /* Stored separately from the legacy float payload. */
     float turn_preview_px; /* Integer-valued radius in the original camera image. */
+    float corner_rearm_m; /* Integer centimetres: distance after a same-side corner before it can re-trigger. */
     float yaw_kp, yaw_ki;
     uint32_t calibration_mask;
     uint32_t flags; /* bits 0-1: race/capture validation; bits 2-4: see APP_FLAG_* */
