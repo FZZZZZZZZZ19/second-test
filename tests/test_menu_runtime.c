@@ -85,7 +85,8 @@ static void check_corner_rearm(void) {
     /* Lingering reused cue 0.10 m after the finished turn: ignored. */
     for (unsigned i=0;i<5;i++) {
         feedback.rolling_m[0]+=.02f; feedback.rolling_m[1]+=.02f;
-        app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),.status=GYRO_READY,.angle_rad=base-1.50f});
+        /* Residual already turned out: gyro sits at the full 90 degree goal. */
+        app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),.status=GYRO_READY,.angle_rad=base-1.57079633f});
         publish_tune_frame(); motion.reused_path=true; motion.corner_direction=-1;
         tick(0);
         assert(output.mode==RUN_TUNE_RUNNING && fabsf(output.omega_target_radps)<1e-6f);
@@ -136,7 +137,7 @@ static void check_corner_rearm_same_frame(void) {
     /* Same reused frame keeps its id; cue still visible, car moves 0.10 m: must be ignored. */
     for (unsigned i=0;i<5;i++) {
         feedback.rolling_m[0]+=.02f; feedback.rolling_m[1]+=.02f;
-        app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),.status=GYRO_READY,.angle_rad=base-1.50f});
+        app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),.status=GYRO_READY,.angle_rad=base-1.57079633f});
         motion.frame_id=frozen; motion.valid=true; motion.confidence=60; motion.reused_path=true;
         motion.corner_direction=-1; motion.capture_ms=board_time_ms();
         tick(0);
@@ -211,7 +212,7 @@ static void check_cached_turn(void) {
             tick(0);
         }
 
-        const float angles[]={base,base+dir*.85f,base+dir*.96f,base+dir*.75f};
+        const float angles[]={base,base+dir*.85f,base+dir*.99f,base+dir*.75f};
         for (unsigned i=0;i<sizeof angles/sizeof angles[0];i++) {
             app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),
                 .status=GYRO_READY,.angle_rad=angles[i]});
@@ -239,6 +240,9 @@ static void check_cached_turn(void) {
     assert(!gyro_cached_turn_step(1,0,-.20f,&omega));
     assert(!gyro_cached_turn_step(-1,0,.20f,&omega));
     assert(!gyro_cached_turn_step(1,0,NAN,&omega));
+    /* Residual heading: keep turning while more than 2 degrees is left toward a 90 degree goal. */
+    assert(gyro_cached_turn_step(1.57079633f,0,1.52f,&omega) && omega>0);
+    assert(!gyro_cached_turn_step(1.57079633f,0,1.55f,&omega));
     g_app_param.flags &= ~APP_FLAG_GYRO_LOOP;
     g_app_param.tune_speed_mps=original_tune_speed;
     g_app_param.speed_limit_mps=original_speed_limit;

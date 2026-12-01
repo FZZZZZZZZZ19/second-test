@@ -4,14 +4,15 @@
 #include <math.h>
 
 bool gyro_cached_turn_step(float goal_rad, float entry_rad, float measured_rad, float *omega) {
-    const float margin_rad = .08726646f; /* 5 degrees */
+    const float margin_rad = .08726646f; /* 5 degrees: smallest goal worth turning */
+    const float residual_rad = .03490659f; /* 2 degrees: leftover heading left for vision to fix */
     if (!isfinite(goal_rad) || !isfinite(entry_rad) || !isfinite(measured_rad) ||
         fabsf(goal_rad) <= margin_rad)
         return false;
     float direction = copysignf(1, goal_rad);
     float progress = direction * (measured_rad - entry_rad);
     float remaining = fabsf(goal_rad) - progress;
-    if (remaining <= margin_rad || progress < -2 * margin_rad)
+    if (remaining <= residual_rad || progress < -2 * margin_rad)
         return false;
     *omega = direction * app_clamp(4 * remaining, .40f, 2.0f);
     return true;
