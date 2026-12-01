@@ -227,8 +227,8 @@ void app_control_tick_isr(void) {
                 tune_since = now;
             } else if (!retry && now - tune_since >= APP_TUNE_WAIT_MS)
                 tune_wait(now, STOP_VISION, false);
-        } else if (!cached_path && (!tune_fresh || !usable))
-            tune_wait(now, STOP_VISION, tune_continuous);
+        } else if (!tune_continuous && !cached_path && (!tune_fresh || !usable))
+            tune_wait(now, STOP_VISION, false); /* Continuous start never stops on vision loss. */
         if (status.mode == RUN_TUNE_RUNNING && !tune_continuous)
             status.tune_remaining_ms = duration_ms - (now - tune_since);
     }
@@ -280,12 +280,11 @@ void app_control_tick_isr(void) {
             else motor_apply_forward(status.duty[0], status.duty[1]);
         }
     } else if (status.mode == RUN_RUNNING || status.mode == RUN_STOPPING ||
-               (status.mode == RUN_TUNE_RUNNING && (!cached_path || cached_rotation))) {
+               status.mode == RUN_TUNE_RUNNING) {
+        bool vision_lost = !good.valid || good.session_id != status.session_id ||
+                           (!cached_rotation && status.vision_age_ms > (uint32_t)g_app_param.hard_timeout_ms);
         if (!status.feedback.valid)
             fault(STOP_ENCODER);
-        else if (!good.valid || good.session_id != status.session_id ||
-                 (!cached_rotation && status.vision_age_ms > (uint32_t)g_app_param.hard_timeout_ms))
-            fault(STOP_VISION);
         else if (incoming.session_id == status.session_id && incoming.stop_requested) {
             status.mode = RUN_STOPPING;
             status.reason = STOP_TRACK;
@@ -294,9 +293,12 @@ void app_control_tick_isr(void) {
             bool stopping = status.mode == RUN_STOPPING;
             float speed = good.speed_cap_mps, omega = good.omega_raw;
             if (status.mode == RUN_TUNE_RUNNING) speed = fminf(speed, g_app_param.tune_speed_mps);
-            if (!cached_rotation && status.vision_age_ms > (uint32_t)g_app_param.soft_timeout_ms) {
-                speed = 0;
-                stopping = true;
+            /* Vision lost or stale: never stop; keep the last track speed straight. */
+            bool blind = !cached_rotation && (cached_path || vision_lost ||
+                                              status.vision_age_ms > (uint32_t)g_app_param.soft_timeout_ms);
+            if (blind) {
+                speed = last_track_speed;
+                omega = 0;
             }
             bool ok = true;
             StopReason failure = STOP_NONFINITE;
@@ -306,7 +308,7 @@ void app_control_tick_isr(void) {
                 speed = last_track_speed;
                 omega = cached_omega;
                 steering = STEERING_SHARP_TURN;
-            } else if (gyro_enabled && gyro_ready && !stopping && speed > 0 &&
+            } else if (!blind && gyro_enabled && gyro_ready && !stopping && speed > 0 &&
                 gyro_corner_step(&gyro_corner, good.corner_direction, good.frame_id, now,
                                  status.gyro.angle_rad,
                                  .5f * (status.feedback.rolling_m[0] + status.feedback.rolling_m[1]),
@@ -330,7 +332,7 @@ void app_control_tick_isr(void) {
             if (ok)
                 ok = motion_plan_step(&plan, &g_app_param, speed, omega, dt, stopping,
                                       steering, &status.targets);
-            if (ok && status.mode == RUN_TUNE_RUNNING && !cached_rotation && !stopping)
+            if (ok && status.mode == RUN_TUNE_RUNNING && !blind && !stopping)
                 last_track_speed = fminf(speed,g_app_param.speed_limit_mps);
             if (ok)
                 ok = speed_pi_step(&pi[0], plan.left, status.feedback.speed_mps[0], dt,

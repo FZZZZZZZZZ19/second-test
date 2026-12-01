@@ -111,14 +111,18 @@ static void check_cached_turn(void) {
             if (i<2) {
                 assert(dir*output.omega_target_radps>0);
                 assert(fabsf(output.targets.model_v_mps-.30f)<.01f);
-            } else
-                assert(output.omega_target_radps==0 && duty[0]==0 && duty[1]==0);
+            } else {
+                /* Turn finished on reused frames: keep the last speed straight, never brake. */
+                assert(fabsf(output.omega_target_radps)<1e-6f);
+                assert(fabsf(output.targets.model_v_mps-.30f)<.01f);
+                assert(duty[0]>0 && duty[1]>0);
+            }
         }
         assert(output.vision_age_ms>0); /* Reused points did not refresh the real observation. */
         publish_lost_frame(); tick(0);
-        assert(output.mode==RUN_TUNE_WAIT && duty[0]==0 && duty[1]==0);
+        assert(output.mode==RUN_TUNE_RUNNING && duty[0]>0 && duty[1]>0); /* Never stop on vision loss. */
         publish_lost_frame(); tick(0);
-        assert(duty[0]>0 && duty[1]>0 && output.targets.left_mps==output.targets.right_mps);
+        assert(duty[0]>0 && duty[1]>0 && fabsf(output.targets.model_v_mps-.30f)<.01f);
         tick(REQ_HALT);
         assert(output.mode==RUN_STATIC_DEBUG && duty[0]==0 && duty[1]==0);
     }
@@ -146,47 +150,22 @@ static void check_continuous_start(void) {
     assert(duty[0]>0 && duty[1]>0);
     feedback.speed_mps[0]=feedback.speed_mps[1]=.12f;
     motion.valid=false; tick(0);
-    assert(output.mode==RUN_TUNE_WAIT && output.reason==STOP_VISION && duty[0]==0 && duty[1]==0);
-    publish_lost_frame(); tick(0);
-    assert(duty[0]==0 && duty[1]==0); /* Wait for the previous run to slow down. */
-    feedback.speed_mps[0]=feedback.speed_mps[1]=0;
-    for (unsigned i=0;i<160;i++) { publish_lost_frame(); tick(0); }
-    assert(output.mode==RUN_TUNE_WAIT && duty[0]>0 && duty[1]>0);
-    assert(fabsf(output.targets.left_mps-.18f)<1e-5f);
-    assert(output.targets.left_mps==output.targets.right_mps);
+    assert(output.mode==RUN_TUNE_RUNNING && output.reason==STOP_NONE && duty[0]>0 && duty[1]>0);
+    for (unsigned i=0;i<300;i++) {
+        publish_lost_frame(); tick(0);
+        assert(output.mode==RUN_TUNE_RUNNING && duty[0]>0 && duty[1]>0);
+    }
+    assert(fabsf(output.omega_target_radps)<1e-6f); /* Past soft timeout: straight, no steering. */
+    assert(fabsf(output.targets.left_mps-.18f)<.01f && fabsf(output.targets.right_mps-.18f)<.01f);
+    feedback.speed_mps[0]=feedback.speed_mps[1]=0; /* Stalled wheels: still no stop. */
+    for (unsigned i=0;i<300;i++) {
+        publish_lost_frame(); tick(0);
+        assert(output.mode==RUN_TUNE_RUNNING && duty[0]>0 && duty[1]>0);
+    }
     feedback.speed_mps[0]=feedback.speed_mps[1]=.18f;
     publish_tune_frame(); tick(0);
-    for (unsigned i=0;i<5;i++) tick(0);
-    assert(output.mode==RUN_TUNE_WAIT); /* One repeated frame cannot restore steering. */
-    for (unsigned i=1;i<APP_TUNE_RETRY_FRAMES;i++) { publish_tune_frame(); tick(0); }
-    for (unsigned i=0;i<200;i++) { publish_tune_frame(); tick(0); }
-    assert(output.mode==RUN_TUNE_RUNNING && output.reason==STOP_NONE && output.tune_remaining_ms==0);
-    publish_lost_frame(); tick(0);
-    feedback.speed_mps[0]=feedback.speed_mps[1]=0;
-    publish_lost_frame(); tick(0);
-    assert(duty[0]>0 && duty[1]>0);
-    feedback.rolling_m[0]+=APP_START_SEARCH_DISTANCE_M;
-    publish_lost_frame(); tick(0);
-    assert(output.mode==RUN_TUNE_WAIT && duty[0]==0 && duty[1]==0);
-    publish_lost_frame(); tick(0);
-    assert(duty[0]==0 && duty[1]==0); /* Travel limit does not restart the search. */
-    for (unsigned i=0;i<APP_TUNE_RETRY_FRAMES;i++) { publish_tune_frame(); tick(0); }
-    assert(output.mode==RUN_TUNE_RUNNING);
-    publish_lost_frame(); tick(0);
-    for (unsigned i=0;i<=APP_START_SEARCH_MAX_MS/APP_CONTROL_PERIOD_MS;i++) {
-        publish_lost_frame(); tick(0);
-    }
-    assert(output.mode==RUN_TUNE_WAIT && duty[0]==0 && duty[1]==0); /* Stalled encoder distance. */
-    for (unsigned i=0;i<APP_TUNE_RETRY_FRAMES;i++) { publish_tune_frame(); tick(0); }
-    publish_lost_frame(); tick(0);
-    publish_lost_frame(); tick(0);
-    assert(duty[0]>0 && duty[1]>0);
-    for (unsigned i=0;i<=APP_TUNE_FRAME_AGE_MS/APP_CONTROL_PERIOD_MS;i++) tick(0);
-    assert(output.mode==RUN_TUNE_WAIT && duty[0]==0 && duty[1]==0); /* Camera stops delivering frames. */
-    for (unsigned i=0;i<APP_TUNE_RETRY_FRAMES;i++) { publish_tune_frame(); tick(0); }
-    publish_lost_frame(); tick(0);
-    publish_lost_frame(); tick(0);
-    assert(duty[0]>0 && duty[1]>0);
+    assert(output.mode==RUN_TUNE_RUNNING && output.reason==STOP_NONE);
+    feedback.speed_mps[0]=feedback.speed_mps[1]=0; /* Later tests expect a standstill. */
     tick(REQ_HALT);
     assert(output.mode==RUN_STATIC_DEBUG && duty[0]==0 && duty[1]==0);
     g_app_param.tune_speed_mps=original_tune_speed;
