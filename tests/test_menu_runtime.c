@@ -107,6 +107,57 @@ static void check_corner_rearm(void) {
     g_app_param.tune_speed_mps=original_tune_speed;
     g_app_param.speed_limit_mps=original_speed_limit;
 }
+static void check_corner_rearm_same_frame(void) {
+    /* Regression: after a turn finishes on a reused frame, that frame's id stays the same
+     * while the car drives on. A same-side cue on that same frame must re-arm by distance
+     * alone, not wait for a fresh frame. */
+    float original_tune_speed=g_app_param.tune_speed_mps;
+    float original_speed_limit=g_app_param.speed_limit_mps;
+    g_app_param.tune_speed_mps=.30f;
+    g_app_param.speed_limit_mps=.60f;
+    g_app_param.corner_rearm_m=.25f;
+    g_app_param.flags |= APP_FLAG_GYRO_LOOP;
+    const float base=.8f;
+    app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),.status=GYRO_READY,.angle_rad=base});
+    tick(REQ_TRACK_START);
+    publish_tune_frame(); tick(0);
+    assert(output.mode==RUN_TUNE_RUNNING);
+    for (unsigned i=0;i<250;i++) {
+        app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),
+            .status=GYRO_READY,.angle_rad=base});
+        publish_tune_frame(); motion.direction_rad=0; motion.corner_direction=0;
+        tick(0);
+    }
+    tick_corner(-1,base);
+    tick_reused(base-.60f);
+    tick_reused(base-1.20f);
+    tick_reused(base-1.50f); /* turn finishes on this reused frame */
+    const uint32_t frozen=motion.frame_id;
+    /* Same reused frame keeps its id; cue still visible, car moves 0.10 m: must be ignored. */
+    for (unsigned i=0;i<5;i++) {
+        feedback.rolling_m[0]+=.02f; feedback.rolling_m[1]+=.02f;
+        app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),.status=GYRO_READY,.angle_rad=base-1.50f});
+        motion.frame_id=frozen; motion.valid=true; motion.confidence=60; motion.reused_path=true;
+        motion.corner_direction=-1; motion.capture_ms=board_time_ms();
+        tick(0);
+        assert(output.mode==RUN_TUNE_RUNNING && fabsf(output.omega_target_radps)<1e-6f);
+    }
+    /* Past 0.25 m on the same frame: the cue must start a new turn without a fresh frame. */
+    for (unsigned i=0;i<10;i++) {
+        feedback.rolling_m[0]+=.02f; feedback.rolling_m[1]+=.02f;
+        app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),.status=GYRO_READY,.angle_rad=base-1.50f});
+        motion.frame_id=frozen; motion.valid=true; motion.confidence=60; motion.reused_path=true;
+        motion.corner_direction=-1; motion.capture_ms=board_time_ms();
+        tick(0);
+    }
+    assert(output.mode==RUN_TUNE_RUNNING && output.omega_target_radps<0);
+    tick(REQ_HALT);
+    assert(output.mode==RUN_STATIC_DEBUG && duty[0]==0 && duty[1]==0);
+    g_app_param.flags &= ~APP_FLAG_GYRO_LOOP;
+    g_app_param.corner_rearm_m=APP_CORNER_REARM_DEFAULT_CM/100.0f;
+    g_app_param.tune_speed_mps=original_tune_speed;
+    g_app_param.speed_limit_mps=original_speed_limit;
+}
 static void check_gyro_corners(void) {
     g_app_param.corner_rearm_m=.05f; /* Minimum allowed re-arm distance. */
     g_app_param.flags |= APP_FLAG_GYRO_LOOP;
@@ -386,6 +437,7 @@ int main(void) {
     check_tune();
     check_gyro_corners();
     check_corner_rearm();
+    check_corner_rearm_same_frame();
     check_cached_turn();
     check_gyro();
     puts("PASS: continuous start, bounded line search, vision recovery and halt");

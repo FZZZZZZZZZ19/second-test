@@ -34,8 +34,13 @@ bool gyro_corner_step(GyroCornerTurn *turn, int8_t direction, uint32_t frame_id,
         }
         /* A second cue may follow immediately. A repeated same-side L needs
          * a new entry after the cue cleared, or forward progress past the exit. */
-        if (turn->direction && (frame_id == turn->finish_frame ||
-            (direction == turn->direction && distance_m - turn->finish_distance_m < rearm_m)))
+        /* Same side: re-arm by forward distance only. A reused frame keeps its id while
+         * the car drives on, so an id check here would block the cue until a fresh frame. */
+        if (turn->direction && direction == turn->direction &&
+            distance_m - turn->finish_distance_m < rearm_m)
+            return false;
+        /* Opposite side: may follow immediately, but not on the frame that ended the turn. */
+        if (turn->direction && direction != turn->direction && frame_id == turn->finish_frame)
             return false;
         turn->direction = direction;
         turn->entry_angle_rad = angle_rad;
