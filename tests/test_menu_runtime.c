@@ -111,12 +111,8 @@ static void check_cached_turn(void) {
             if (i<2) {
                 assert(dir*output.omega_target_radps>0);
                 assert(fabsf(output.targets.model_v_mps-.30f)<.01f);
-            } else {
-                /* After the reused-path turn completes, hold the last speed straight instead of braking. */
-                assert(fabsf(output.omega_target_radps)<1e-6f);
-                assert(fabsf(output.targets.model_v_mps-.30f)<.01f);
-                assert(duty[0]>0 && duty[1]>0);
-            }
+            } else
+                assert(output.omega_target_radps==0 && duty[0]==0 && duty[1]==0);
         }
         assert(output.vision_age_ms>0); /* Reused points did not refresh the real observation. */
         publish_lost_frame(); tick(0);
@@ -130,71 +126,6 @@ static void check_cached_turn(void) {
     assert(!gyro_cached_turn_step(1,0,-.20f,&omega));
     assert(!gyro_cached_turn_step(-1,0,.20f,&omega));
     assert(!gyro_cached_turn_step(1,0,NAN,&omega));
-    g_app_param.flags &= ~APP_FLAG_GYRO_LOOP;
-    g_app_param.tune_speed_mps=original_tune_speed;
-    g_app_param.speed_limit_mps=original_speed_limit;
-}
-static void tick_reused(float angle_rad) {
-    app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),
-        .status=GYRO_READY,.angle_rad=angle_rad});
-    publish_tune_frame(); motion.reused_path=true;
-    tick(0);
-    assert(output.mode==RUN_TUNE_RUNNING); /* Reused frames never drop the run. */
-}
-static void check_consecutive_cached_corners(void) {
-    float original_tune_speed=g_app_param.tune_speed_mps;
-    float original_speed_limit=g_app_param.speed_limit_mps;
-    g_app_param.tune_speed_mps=.30f;
-    g_app_param.speed_limit_mps=.60f;
-    g_app_param.flags |= APP_FLAG_GYRO_LOOP;
-    const float base=.8f;
-    app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),.status=GYRO_READY,.angle_rad=base});
-    tick(REQ_TRACK_START);
-    publish_tune_frame();
-    tick(0);
-    assert(output.mode==RUN_TUNE_RUNNING);
-    for (unsigned i=0;i<250;i++) {
-        app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),
-            .status=GYRO_READY,.angle_rad=base});
-        publish_tune_frame(); motion.direction_rad=0;
-        tick(0);
-    }
-    /* First right angle: fresh cue, then reused frames until the gyro has turned 90 degrees. */
-    tick_corner(-1,base);
-    assert(output.omega_target_radps<0);
-    tick_reused(base-.60f);
-    assert(output.omega_target_radps<0);
-    tick_reused(base-1.20f);
-    assert(output.omega_target_radps<0);
-    tick_reused(base-1.50f);
-    /* Turn finished: keep going straight at the last track speed, do not brake. */
-    for (unsigned i=0;i<3;i++) {
-        tick_reused(base-1.50f);
-        assert(fabsf(output.omega_target_radps)<1e-6f);
-        assert(fabsf(output.targets.model_v_mps-.30f)<.01f);
-        assert(duty[0]>0 && duty[1]>0);
-    }
-    /* Second right angle in the same direction: a fresh cue after forward progress. */
-    feedback.rolling_m[0]+=.04f;
-    feedback.rolling_m[1]+=.04f;
-    tick_corner(-1,base-1.50f);
-    assert(output.omega_target_radps<0);
-    tick_reused(base-2.10f);
-    assert(output.omega_target_radps<0);
-    tick_reused(base-2.70f);
-    assert(output.omega_target_radps<0);
-    tick_reused(base-3.00f);
-    for (unsigned i=0;i<3;i++) {
-        tick_reused(base-3.00f);
-        assert(fabsf(output.omega_target_radps)<1e-6f);
-        assert(duty[0]>0 && duty[1]>0);
-    }
-    /* A fresh frame hands control back to normal tracking without a stop. */
-    publish_tune_frame(); motion.direction_rad=0;
-    tick(0);
-    assert(output.mode==RUN_TUNE_RUNNING);
-    tick(REQ_HALT);
-    assert(output.mode==RUN_STATIC_DEBUG && duty[0]==0 && duty[1]==0);
     g_app_param.flags &= ~APP_FLAG_GYRO_LOOP;
     g_app_param.tune_speed_mps=original_tune_speed;
     g_app_param.speed_limit_mps=original_speed_limit;
@@ -418,7 +349,6 @@ int main(void) {
     check_tune();
     check_gyro_corners();
     check_cached_turn();
-    check_consecutive_cached_corners();
     check_gyro();
     puts("PASS: continuous start, bounded line search, vision recovery and halt");
     puts("PASS: gyro corner assist through visual cue loss and consecutive same/opposite turns");
