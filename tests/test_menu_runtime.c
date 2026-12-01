@@ -43,11 +43,13 @@ static void publish_lost_frame(void) {
     publish_tune_frame();
     motion.valid=false;
 }
+static float corner_target; /* turn target carried on the cue frame; 0 = default quarter turn */
 static void tick_corner(int8_t direction, float angle_rad) {
     app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),
         .status=GYRO_READY,.angle_rad=angle_rad});
     publish_tune_frame();
     motion.corner_direction=direction;
+    motion.corner_angle_rad=corner_target;
     motion.omega_raw=0;
     tick(0);
 }
@@ -152,6 +154,31 @@ static void check_corner_rearm_same_frame(void) {
         tick(0);
     }
     assert(output.mode==RUN_TUNE_RUNNING && output.omega_target_radps<0);
+    tick(REQ_HALT);
+    assert(output.mode==RUN_STATIC_DEBUG && duty[0]==0 && duty[1]==0);
+    g_app_param.flags &= ~APP_FLAG_GYRO_LOOP;
+    g_app_param.corner_rearm_m=APP_CORNER_REARM_DEFAULT_CM/100.0f;
+    g_app_param.tune_speed_mps=original_tune_speed;
+    g_app_param.speed_limit_mps=original_speed_limit;
+}
+static void check_derived_corner_target(void) {
+    /* A 60 degree bend's cue turns to its own target, not to 90 degrees. */
+    float original_speed_limit=g_app_param.speed_limit_mps;
+    float original_tune_speed=g_app_param.tune_speed_mps;
+    g_app_param.tune_speed_mps=.30f;
+    g_app_param.speed_limit_mps=.60f;
+    g_app_param.corner_rearm_m=.25f;
+    g_app_param.flags |= APP_FLAG_GYRO_LOOP;
+    app_control_publish_gyro(&(GyroMeasurement){.stamp_ms=board_time_ms(),.status=GYRO_READY,.angle_rad=.4f});
+    tick(REQ_TRACK_START);
+    corner_target=1.05f;
+    tick_corner(-1,.4f);
+    assert(output.mode==RUN_TUNE_RUNNING && output.omega_target_radps<0);
+    tick_corner(-1,-.55f); /* turned 0.95 of 1.05 rad */
+    assert(output.omega_target_radps<0);
+    tick_corner(-1,-.60f); /* turned 1.00: within the finish margin of the 60 degree target */
+    assert(fabsf(output.omega_target_radps)<1e-6f);
+    corner_target=0;
     tick(REQ_HALT);
     assert(output.mode==RUN_STATIC_DEBUG && duty[0]==0 && duty[1]==0);
     g_app_param.flags &= ~APP_FLAG_GYRO_LOOP;
@@ -442,6 +469,7 @@ int main(void) {
     check_gyro_corners();
     check_corner_rearm();
     check_corner_rearm_same_frame();
+    check_derived_corner_target();
     check_cached_turn();
     check_gyro();
     puts("PASS: continuous start, bounded line search, vision recovery and halt");

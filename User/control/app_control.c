@@ -243,7 +243,7 @@ void app_control_tick_isr(void) {
         bool known_corner = gyro_corner.direction &&
                             (gyro_corner.active || gyro_corner.direction == good.corner_direction);
         if (known_corner) {
-            goal = gyro_corner.direction * quarter_turn;
+            goal = gyro_corner.direction * gyro_corner.target_rad;
             entry = gyro_corner.entry_angle_rad;
             since = gyro_corner.entry_ms;
         }
@@ -314,7 +314,8 @@ void app_control_tick_isr(void) {
                                  cached_path ? incoming.frame_id : good.frame_id, now,
                                  status.gyro.angle_rad,
                                  .5f * (status.feedback.rolling_m[0] + status.feedback.rolling_m[1]),
-                                 g_app_param.corner_rearm_m, &omega)) {
+                                 g_app_param.corner_rearm_m,
+                                 cached_path ? incoming.corner_angle_rad : good.corner_angle_rad, &omega)) {
                 speed = fminf(speed, g_app_param.speed_corner);
                 steering = STEERING_SHARP_TURN;
             }

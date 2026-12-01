@@ -45,9 +45,17 @@ bool control_path_step(PathControlState *s, const VisionOutput *v, const AppPara
                    - (p->lateral_kp * e + p->lateral_kd * s->derivative);
     o->speed_cap_mps = v->speed_cap_mps;
     o->direction_rad = -v->heading_rad; /* Relative heading demand, left positive. */
-    o->corner_direction = v->corner_direction;
     const float sharp_turn_heading_rad = .78539816f; /* 45 degrees */
     o->sharp_turn = v->near_transverse || fabsf(v->heading_rad) >= sharp_turn_heading_rad;
+    o->corner_direction = v->corner_direction;
+    o->corner_angle_rad = 0;
+    if (v->corner_direction) {
+        o->corner_angle_rad = 1.57079633f; /* right-angle cue from vision: quarter turn */
+    } else if (o->sharp_turn && o->direction_rad != 0) {
+        /* Every sharp bend gets a gyro cue; its turn target is the vision heading demand. */
+        o->corner_direction = o->direction_rad > 0 ? 1 : -1;
+        o->corner_angle_rad = fminf(fmaxf(fabsf(o->direction_rad), .5f), 1.57079633f);
+    }
     if (o->sharp_turn)
         o->omega_raw *= 1.5f;
     else if (!v->corner_direction && v->has_p0 && isfinite(v->p0_x_px) && isfinite(p->center_x_px)) {

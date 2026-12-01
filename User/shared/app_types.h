@@ -110,6 +110,7 @@ typedef struct {
     uint8_t confidence;
     bool valid, stop_requested, sharp_turn, recentering, reused_path;
     int8_t corner_direction; /* Left +1, right -1. */
+    float corner_angle_rad; /* Turn target for the corner cue; 0 means the default quarter turn. */
 } MotionRequest;
 typedef enum { GYRO_WAIT, GYRO_CALIBRATING, GYRO_READY, GYRO_ERROR, GYRO_STALE } GyroStatus;
 typedef struct {

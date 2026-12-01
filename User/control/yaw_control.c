@@ -19,7 +19,8 @@ bool gyro_cached_turn_step(float goal_rad, float entry_rad, float measured_rad, 
 }
 
 bool gyro_corner_step(GyroCornerTurn *turn, int8_t direction, uint32_t frame_id,
-                      uint32_t now, float angle_rad, float distance_m, float rearm_m, float *omega) {
+                      uint32_t now, float angle_rad, float distance_m, float rearm_m,
+                      float target_rad, float *omega) {
     const float quarter_turn_rad = 1.57079633f;
     const float finish_margin_rad = .08726646f; /* Hand back to vision at 85 degrees. */
     const uint32_t max_turn_ms = 2500u;
@@ -46,9 +47,10 @@ bool gyro_corner_step(GyroCornerTurn *turn, int8_t direction, uint32_t frame_id,
         turn->direction = direction;
         turn->entry_angle_rad = angle_rad;
         turn->entry_ms = now;
+        turn->target_rad = target_rad > 0 ? target_rad : quarter_turn_rad;
         turn->active = true;
     }
-    float remaining = quarter_turn_rad - turn->direction * (angle_rad - turn->entry_angle_rad);
+    float remaining = turn->target_rad - turn->direction * (angle_rad - turn->entry_angle_rad);
     if (remaining <= finish_margin_rad || now - turn->entry_ms >= max_turn_ms) {
         turn->active = false;
         turn->finish_frame = frame_id;

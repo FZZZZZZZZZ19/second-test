@@ -69,6 +69,16 @@ int main(void) {
     assert(control_path_step(&state,&v,&p,&motion) && motion.omega_raw==-.6f && motion.recentering);
     v.frame_id++; v.corner_direction=1;
     assert(control_path_step(&state,&v,&p,&motion) && motion.omega_raw==0 && !motion.recentering);
+    /* Any sharp bend (not only right angles) gets a corner cue whose target is the heading demand. */
+    v.frame_id++; v.corner_direction=0; v.heading_rad=-.9f; v.near_transverse=false; v.curvature=0;
+    v.has_p0=false;
+    assert(control_path_step(&state,&v,&p,&motion) && motion.corner_direction==1 &&
+           fabsf(motion.corner_angle_rad-.9f)<1e-5f && motion.sharp_turn);
+    v.frame_id++; v.heading_rad=.9f;
+    assert(control_path_step(&state,&v,&p,&motion) && motion.corner_direction==-1 &&
+           fabsf(motion.corner_angle_rad-.9f)<1e-5f);
+    v.frame_id++; v.heading_rad=-.3f;
+    assert(control_path_step(&state,&v,&p,&motion) && motion.corner_direction==0 && motion.corner_angle_rad==0);
     puts("PASS: standalone control, synthetic VisionOutput, no vision or board objects linked");
     return 0;
 }
