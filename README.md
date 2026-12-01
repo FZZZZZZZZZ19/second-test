@@ -74,7 +74,7 @@ MounRiver 导入根目录 `.project`，或打开 `.mrs/CH32V307VCT.mrs-workspace
 
 上电主菜单为 `start / para / control`。普通菜单用五向上/下选择、中键点按确认，KEY1点按返回上一级；数字键盘用四向移动、中键确认，增加SAVE直接保存。start自动准备并等待新鲜视觉结果后巡线，同时显示当前灰度画面；para分视觉、电控和hardware硬件参数，数字键盘SAVE保存，para也可save to flash保存，reset后继续加载。control提供run 30、image、vofa、VOFA目标速度和stop。stop停止电机和图像采集，屏幕继续工作。
 
-转弯早晚可在 `para → vision → turn preview px` 调整。可设 35～90 的整数，默认 65，按 SAVE 后复位仍保留。调小通常晚一点转，调大通常早一点转。先保持短跑速度和方向增益相同再对比。
+转弯早晚可在 `para → vision → turn preview px` 调整。可设 35～200 的整数，默认 65，按 SAVE 后复位仍保留。超过约 210 后数值不再改变前瞻点（图像对角线以外没有可取的点）。调小通常晚一点转，调大通常早一点转。先保持短跑速度和方向增益相同再对比。
 
 方向环参数为 `heading_gain_per_s` 和 `lateral_kp / lateral_kd`，轮速环参数为 `kp_left/right / ki_left/right`。speed Kp/Ki(L+R) 同时修改两侧，另有单侧入口。Flash 保存使用格式 16，读取兼容 V1.6 的格式 15 和此前项目格式 2、4～14。升级前后保持 Flash 参数区未被整片擦除，原有标定才能继续读取。
 
